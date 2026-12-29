@@ -171,7 +171,7 @@ fn launchd_labels_of_apps_and_macos_are_readable() {
 
 #[test]
 fn claude_temp_folder_points_back_to_its_project() {
-    let tmp = "/private/tmp/claude-501/-Users-demo-dev-my-shop/5471f9ea-023d-4bf2-8f65-def32e0b5da6/scratchpad";
+    let tmp = "/private/tmp/claude-501/-Users-demo-dev-my-shop/00000000-1111-4222-8333-444444444444/scratchpad";
     let orphan = proc_(8001, 1, NODE, Some(tmp));
     let known = world(vec![
         proc_(8000, 1, NODE, Some("/Users/demo/dev/my.shop")),
