@@ -45,7 +45,7 @@ cargo install --git https://github.com/NewTurn2017/stopcat stopcat-cli
 
 ## Features
 
-- **By project and AI session** — groups processes by which project and which Claude or Codex session started them, instead of by process ID.
+- **By project and AI session** — the first column (`출처`, source) of every row says which project, working folder, app, or service the process is running for, and rows with the same source sit together. Processes detached from their terminal are traced through their working folder and session hints.
 - **Evidence first** — every row carries evidence (owner ended, CPU, connections, disk) and a confidence level. Press `w` to follow the whole launch chain.
 - **Nothing stops without confirmation** — always a preview, then `y`. It stops step by step: graceful termination signal → wait 3 seconds → force kill only if still running.
 - **Never touches what you are using** — not even at 100% CPU; AI chat sessions, apps, virtual machines, and databases are never stopped automatically. Sixteen protection rules guard the last step.
@@ -73,6 +73,8 @@ cargo install --git https://github.com/NewTurn2017/stopcat stopcat-cli
 - On **first run**, one screen explains what the guard will do automatically. Enter = start with Stabilize auto, n = Report only. Your choice is saved and can be changed at any time on the Settings screen (4).
 - The top two lines show the STOPCAT logo on the left and, on the right, the memory status and how much you could get back (reclaimable now · after you check · if you do it yourself). The values use the same colors as the list sections. The guard status (level; report-only, unstable, paused, or circuit breaker; last check time) is in the colored bar right above the key line.
 - There are four screens: **1 Report** (in the order Not needed → Needs checking → Working → Reclaim it yourself, each row with a summary of the evidence), **2 Ports**, **3 Auto-action log** (what the guard did: time, what, why, how much was reclaimed), **4 Settings**.
+- The source column (`출처`) in the list: project → working folder → app → launchd service → macOS system, in that order, falling back to the program name when there is no other clue. It is for display only and never changes what gets cleaned up. A source that repeats the row above is dimmed.
+- At 112 columns or wider the list also shows the evidence column, and at 120 or wider a size bar. In narrower windows, read the evidence in the details box below the list.
 - The guard column in the list: `◆ 정리 추천` (recommended to clean up), `◷ 불안정 시 자동` (report only normally; the guard cleans it up when the Mac becomes unstable), `◑ 자동 예정 1/2` (only when unstable; consecutive checks in progress), `▲ 확인 필요` (needs checking), `● 건드리지 않음` (in use right now; left alone), `◇ 직접 하면 확보` (reclaim it yourself), `↻ 앱 재시작 필요` (app restart needed), `▽ 우선순위 낮춤` (priority lowered by you), `⊘ 차단기: 보고만` (circuit breaker; report only).
 - `❯` marks the current row; `○`/`◉` show selection (Space).
 - Colors adapt to the terminal: true color when `COLORTERM=truecolor`, otherwise 256 colors, and monochrome (bold and reverse only) with `NO_COLOR` or `--no-color`. The palette stays readable on light-background terminals too.
@@ -120,8 +122,8 @@ When `stopcat` is called from somewhere other than a terminal (a pipe, a script,
 | Command | What it does |
 |---|---|
 | `stopcat --plain` (= `stopcat status`, and `stopcat` outside a terminal) | One status screen: memory status, how much can be reclaimed, and lists with evidence for each section (Not needed, Needs checking, Working, Reclaim it yourself) |
-| `stopcat why <pid \| :port>` | Who started the process (self → parent → … → system), its kind, its project, and whether the AI session that started it is still alive |
-| `stopcat ports` | Listening ports → program → project, network exposure, known conflicts (AirPlay 5000·7000) |
+| `stopcat why <pid \| :port>` | Who started the process (self → parent → … → system), its kind, its source, and whether the AI session that started it is still alive |
+| `stopcat ports` | Listening ports → program → source, network exposure, known conflicts (AirPlay 5000·7000) |
 | `stopcat fix` | Preview cleanup of the Not needed section only. Stops step by step once you confirm |
 | `stopcat kill <pid \| :port>` | Preview, then stop a single target step by step |
 | `stopcat snapshot` | The raw collected data as JSON (arguments masked, allowed environment variables only). For bug reports |
@@ -159,14 +161,14 @@ How to name a target: **a leading colon means a port**, as in `:5000`; **a bare 
 $ stopcat --plain
 메모리 정상 — 압력 1 · 압축 41GB · 스왑 1.6/2GB · 부하 5.8/18코어
 확보 가능 1.5GB · 확인하면 +8.0GB · 직접 하면 +22GB
-필요 없음  codex app-server 1.0GB — 주인 끝남·CPU 0·연결 0
-필요 없음  npm exec 84MB — 주인 끝남·CPU 0·연결 0
-필요 없음  headless Chrome (Chrome for Testing) 380MB — 주인 끝남·CPU 0·연결 0
+필요 없음  [warmtalent-ai] codex app-server 1.0GB — 주인 끝남·CPU 0·연결 0
+필요 없음  [warmtalent-ai] npm exec 84MB — 주인 끝남·CPU 0·연결 0
+필요 없음  [shop-app] headless Chrome (Chrome for Testing) 380MB — 주인 끝남·CP…
 확인 필요  Android 에뮬레이터 (qemu) 7.5GB — 주인 끝남·CPU 3%·연결 6
-확인 필요  appium (앱 테스트) 412MB — 주인 있음·안 쓰는 듯
-확인 필요  테스트 서버 (node) 96MB — 주인 끝남·CPU 0·연결 모름
-일하는 중  Next.js 개발 서버 — 주인 있음·CPU 103% · 건드리지 않음
-직접 하면  omo 세션(bun) 22GB — 핸드오프 저장 후 재시작
+확인 필요  [shop-app] appium (앱 테스트) 412MB — 주인 있음·안 쓰는 듯
+확인 필요  [shop-app] 테스트 서버 (node) 96MB — 주인 끝남·CPU 0·연결 모름
+일하는 중  [shop] Next.js 개발 서버 — 주인 있음·CPU 103% · 건드리지 않음
+직접 하면  [warmtalent-ai] omo 세션(bun) 22GB — 핸드오프 저장 후 재시작
 직접 하면  aside 좀비 20개 — 띄운 앱 다시 시작
 노출  Qdrant 0.0.0.0:6333 · appium *:4723
 충돌  AirPlay :5000·:7000
@@ -265,7 +267,7 @@ You can change this folder with the `STOPCAT_STATE_DIR` environment variable.
 
 ## Privacy
 
-- Only environment variables on a fixed allowlist (for example `CLAUDE_PID`, `TERM_PROGRAM`, `VIRTUAL_ENV`) are kept. All other values are discarded as soon as they are read.
+- Only environment variables on a fixed allowlist (for example `CLAUDE_PID`, `PI_SESSION_CWD`, `AGENT_BROWSER_SESSION`, `VIRTUAL_ENV`) are kept. All other values are discarded as soon as they are read.
 - Command-line arguments shown on screen and in JSON have secret-looking values (values of options like `--api-key`, tokens, values after `Bearer`, user info in URLs, and so on) replaced with `<가림>` ("masked"). Key names are kept so you can tell what was masked.
 - Nothing is ever sent off your Mac.
 
