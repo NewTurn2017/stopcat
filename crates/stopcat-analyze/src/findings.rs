@@ -570,7 +570,7 @@ fn orphan_finding(c: &Ctx, ports: &Ports, i: usize) -> Option<Finding> {
     let title = if fk == FindingKind::HeadlessBrowserLeftover {
         format!("{label} 잔재 — {}째 실행 중", age(age_ms))
     } else {
-        format!("{label} — 주인 없는 프로세스")
+        format!("{label} — 띄운 프로그램이 먼저 끝남")
     };
     Some(build(
         c,
@@ -886,7 +886,7 @@ fn runaways(c: &Ctx) -> Vec<Finding> {
             )
         } else {
             detail.push_str(&review_note(
-                "주인 없이 CPU를 쓰고 있음, 무엇인지 확인 필요",
+                "띄운 세션이 끝났거나 확인되지 않는데 CPU를 쓰고 있음",
                 p.pid,
             ));
             (

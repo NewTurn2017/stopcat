@@ -203,6 +203,11 @@ fn roundtrip_report() {
             label_ko: "codex app-server".to_string(),
             signature_id: Some("codex_app_server".to_string()),
             project: Some("~/dev/shop".to_string()),
+            runs_for: RunsFor::new(
+                RunsForKind::Project,
+                "shop".to_string(),
+                Some("~/dev/shop".to_string()),
+            ),
             owner_session: None,
             owner_pid: Some(4242),
             owner_source: Some("env:CLAUDE_PID".to_string()),
@@ -377,7 +382,7 @@ fn confidence_rank_and_meets() {
 #[test]
 fn schema_and_allowlist_constants() {
     assert_eq!(SCHEMA_VERSION, 2);
-    assert_eq!(ENV_ALLOWLIST.len(), 20);
+    assert_eq!(ENV_ALLOWLIST.len(), 22);
     assert!(ENV_ALLOWLIST.contains(&"SENPI_PY_KERNEL_PARENT_PID"));
     assert_eq!(REDACTED, "<가림>");
 }

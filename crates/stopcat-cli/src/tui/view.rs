@@ -9,7 +9,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
-use stopcat_model::{AutoLevel, Finding, GuardEventKind, HealthLevel, Section};
+use stopcat_model::{AutoLevel, Finding, GuardEventKind, HealthLevel, RunsForKind, Section};
 
 use super::state::{DIALOG_INNER, Dialog, Mark, Mode, Model, Row, Tab, level_ko};
 use super::theme::{Theme, Tone};
@@ -202,10 +202,6 @@ impl Ln {
         for s in &mut self.spans {
             s.style = s.style.patch(st);
         }
-    }
-
-    fn text(&self) -> String {
-        self.spans.iter().map(|s| s.content.as_ref()).collect()
     }
 
     fn line(self) -> Line<'static> {
@@ -648,11 +644,13 @@ fn detail_h(h: usize) -> usize {
     4 + h.saturating_sub(24) / 4
 }
 
+const DETAIL_NAME_W: usize = 8;
+
 /// 이름 칸(8칸) + 값. 이름은 보조색, 값은 `vst`.
 fn wrap_pairs(pairs: &[(&str, String, Style)], w: usize, max: usize, t: Theme) -> Vec<Ln> {
     let mut out = Vec::new();
     for (name, text, vst) in pairs {
-        let first = pad(name, 8);
+        let first = pad(name, DETAIL_NAME_W);
         for (i, line) in fmt::wrap(text, w, &first, "        ")
             .into_iter()
             .enumerate()
@@ -709,22 +707,61 @@ fn panel(s: &mut Screen, t: Theme, title: &str, title_st: Style, body: Vec<Ln>, 
     s.push(bot);
 }
 
-/// 80칸에서 대상 칸 폭. 넓은 창에서는 늘어난 만큼 더한다.
-const NAME_W: usize = 21;
+/// 이 폭부터 목록에 근거 칸을 둔다. 더 좁으면 근거는 자세히 칸에서만 보인다.
+const EVIDENCE_FROM_W: usize = 112;
+/// 이 폭부터 크기 옆에 막대를 그린다.
+const BAR_FROM_W: usize = 120;
+/// 막대 칸(앞 공백 1칸 포함).
+const BAR_W: usize = 8;
+const SIZE_W: usize = 6;
 /// 나이 칸(가장 긴 '23시간' 6칸 + 근거 칸과의 공백 1칸).
 const AGE_W: usize = 7;
-const EVIDENCE_W: usize = 24;
 /// 커서·고르기 칸("❯ ○ ").
 const LEAD_W: usize = 4;
 
+/// 창 폭에 따라 달라지는 칸 폭(0이면 그 칸이 없다). 나머지 칸과 지킴이 칸(16칸)은 고정이다.
+struct Cols {
+    place: usize,
+    name: usize,
+    bar: usize,
+    evidence: usize,
+}
+
+impl Cols {
+    fn of(w: usize) -> Cols {
+        if w < EVIDENCE_FROM_W {
+            return Cols {
+                place: 17,
+                name: 28 + w.saturating_sub(80),
+                bar: 0,
+                evidence: 0,
+            };
+        }
+        let bar = if w >= BAR_FROM_W { BAR_W } else { 0 };
+        let extra = w - EVIDENCE_FROM_W - bar;
+        let evidence = (extra / 3).min(20);
+        let place = (extra / 4).min(12);
+        Cols {
+            place: 18 + place,
+            name: 35 + (extra - evidence - place).min(10),
+            bar,
+            evidence: 24 + evidence,
+        }
+    }
+}
+
 pub fn column_header(w: usize) -> String {
+    let c = Cols::of(w);
+    let evidence = if c.evidence > 0 { "근거" } else { "" };
     format!(
-        "{}{}{}  {}{}지킴이",
+        "{}{}{}{}{}  {}{}지킴이",
         " ".repeat(LEAD_W),
-        pad("대상", NAME_W + w.saturating_sub(80)),
-        lpad("크기", 6),
+        pad("출처", c.place),
+        pad("대상", c.name),
+        lpad("크기", SIZE_W),
+        " ".repeat(c.bar),
         pad("나이", AGE_W),
-        pad("근거", EVIDENCE_W)
+        pad(evidence, c.evidence)
     )
 }
 
@@ -772,9 +809,45 @@ fn size_style(b: Option<u64>, t: Theme) -> Style {
     }
 }
 
-fn finding_ln(r: &Row, cur: bool, picked: bool, w: usize, now_unix_ms: u64, t: Theme) -> Ln {
-    let lw = NAME_W + w.saturating_sub(80);
-    let label = truncate(&r.label, lw - 1);
+/// 가장 큰 줄을 꽉 찬 막대로 했을 때의 막대(반 칸 단위). 크기가 있으면 적어도 가는 줄은 보인다.
+fn size_bar(size: u64, max: u64) -> String {
+    let cells = 2 * (BAR_W - 1);
+    let half = (size as f64 / max.max(1) as f64 * cells as f64).round() as usize;
+    match half.min(cells) {
+        0 if size > 0 => "▏".to_string(),
+        n => format!("{}{}", "█".repeat(n / 2), "▌".repeat(n % 2)),
+    }
+}
+
+fn place_style(r: &Row, repeated: bool, t: Theme) -> Style {
+    match r.runs_for.as_ref().map(|x| x.kind) {
+        Some(RunsForKind::Project | RunsForKind::Folder) if !repeated => t.bold(Tone::Info),
+        Some(RunsForKind::App | RunsForKind::Service) if !repeated => Style::new(),
+        _ => t.muted(),
+    }
+}
+
+/// 한 줄을 그릴 때의 화면 사정.
+struct RowCtx {
+    cur: bool,
+    picked: bool,
+    /// 바로 위 줄과 출처가 같음(이름을 흐리게).
+    repeated: bool,
+    w: usize,
+    now_unix_ms: u64,
+    max_size: u64,
+}
+
+fn finding_ln(r: &Row, x: &RowCtx, t: Theme) -> Ln {
+    let RowCtx {
+        cur,
+        picked,
+        w,
+        now_unix_ms,
+        ..
+    } = *x;
+    let cols = Cols::of(w);
+    let label = truncate(&r.label, cols.name - 1);
     let size = r.size.map(fmt::bytes).unwrap_or_default();
     let age = r
         .started_unix_ms
@@ -797,17 +870,26 @@ fn finding_ln(r: &Row, cur: bool, picked: bool, w: usize, now_unix_ms: u64, t: T
     } else {
         Style::new()
     };
-    l.push(&pad(&label, lw), name_st);
-    l.push(&lpad(&size, 6), size_style(r.size, t));
+    l.push(
+        &pad(&truncate(r.place(), cols.place - 1), cols.place),
+        place_style(r, x.repeated, t),
+    );
+    l.push(&pad(&label, cols.name), name_st);
+    l.push(&lpad(&size, SIZE_W), size_style(r.size, t));
+    if cols.bar > 0 {
+        let bar = format!(" {}", size_bar(r.size.unwrap_or(0), x.max_size));
+        l.push(&pad(&bar, cols.bar), t.fg(section_tone(r.section)));
+    }
     l.push("  ", Style::new());
     l.push(&pad(&age, AGE_W), t.muted());
-    l.push(
-        &pad(
-            &truncate(&r.evidence(now_unix_ms), EVIDENCE_W - 1),
-            EVIDENCE_W,
-        ),
-        t.muted(),
-    );
+    if cols.evidence > 0 {
+        let room = cols.evidence - 1;
+        let mut evidence = r.evidence(now_unix_ms, " · ");
+        if width(&evidence) > room {
+            evidence = r.evidence(now_unix_ms, "·");
+        }
+        l.push(&pad(&truncate(&evidence, room), cols.evidence), t.muted());
+    }
     let (g, tone) = mark_glyph(r.mark);
     if !g.is_empty() {
         l.push(g, t.fg(tone));
@@ -821,22 +903,7 @@ fn finding_ln(r: &Row, cur: bool, picked: bool, w: usize, now_unix_ms: u64, t: T
     l
 }
 
-/// 목록 한 줄의 글자(색 없이). `now_unix_ms`는 스냅샷 시각(나이 칸).
-pub fn finding_row(r: &Row, cur: bool, picked: bool, w: usize, now_unix_ms: u64) -> String {
-    finding_ln(
-        r,
-        cur,
-        picked,
-        w,
-        now_unix_ms,
-        Theme::new(super::theme::ColorMode::None),
-    )
-    .text()
-    .trim_end()
-    .to_string()
-}
-
-/// 자세히 칸: 무엇·근거·대상(또는 방법)·지킴이·왜. `f`는 그 줄의 발견(제목·설명).
+/// 자세히 칸: 무엇·출처·근거(또는 방법)·지킴이·왜. `f`는 그 줄의 발견(제목·설명).
 pub fn finding_detail(
     r: &Row,
     f: Option<&Finding>,
@@ -847,6 +914,9 @@ pub fn finding_detail(
         .unwrap_or_else(|| r.label.clone());
     let detail_ko = f.map(|f| f.detail_ko.as_str()).unwrap_or("");
     let mut d = vec![("무엇", title)];
+    if let Some(x) = &r.runs_for {
+        d.push(("출처", sec::runs_for_long(x)));
+    }
     let mut ev = r.evidence_long(now_unix_ms);
     if let Some(c) = r.confidence {
         if !ev.is_empty() {
@@ -864,16 +934,6 @@ pub fn finding_detail(
             detail_ko.to_string()
         };
         d.push(("방법", how));
-    } else if let Some(t) = r.target {
-        let mut info = format!(
-            "pid {} · {}째",
-            t.pid,
-            fmt::duration(now_unix_ms.saturating_sub(t.start_time_unix_ms))
-        );
-        if let Some(p) = &r.project {
-            info.push_str(&format!(" · 프로젝트 {p}"));
-        }
-        d.push(("대상", info));
     }
     d.push(("지킴이", r.mark.explain()));
     if r.section != Section::Manual && !detail_ko.is_empty() {
@@ -1034,6 +1094,8 @@ fn findings_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
         .position(|d| matches!(d, Disp::Row(i) if *i == cur))
         .unwrap_or(0);
     let (off, n, top, bottom) = report_window(disp.len(), cursor_line, list_h);
+    let max_size = m.rows.iter().filter_map(|r| r.size).max().unwrap_or(0);
+    let mut above = None;
     let start = s.lines.len();
     if top {
         s.text(&more_above(off), muted_italic(t));
@@ -1041,21 +1103,23 @@ fn findings_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
     for d in disp.iter().skip(off).take(n) {
         match d {
             Disp::Header(sect, text) => {
+                above = None;
                 let l = section_ln(text, *sect, t, s.w);
                 s.push(l);
             }
             Disp::Text(text) => s.text(text, t.muted()),
             Disp::Row(i) => {
                 let r = &m.rows[*i];
-                let l = finding_ln(
-                    r,
-                    *i == cur,
-                    m.selected.contains(&r.finding_id),
-                    s.w,
-                    now,
-                    t,
-                );
-                s.push(l);
+                let x = RowCtx {
+                    cur: *i == cur,
+                    picked: m.selected.contains(&r.finding_id),
+                    repeated: above == Some(r.place()),
+                    w: s.w,
+                    now_unix_ms: now,
+                    max_size,
+                };
+                above = Some(r.place());
+                s.push(finding_ln(r, &x, t));
             }
         }
     }
@@ -1075,8 +1139,14 @@ fn findings_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
         let pairs: Vec<(&str, String, Style)> = finding_detail(r, f, now)
             .into_iter()
             .map(|(k, v)| {
+                let v = if k == "출처" {
+                    truncate(&v, s.w - 4 - DETAIL_NAME_W)
+                } else {
+                    v
+                };
                 let st = match k {
                     "무엇" => Style::new().add_modifier(Modifier::BOLD),
+                    "출처" => t.fg(Tone::Info),
                     "지킴이" => t.fg(mark_tone),
                     _ => Style::new(),
                 };
@@ -1085,14 +1155,12 @@ fn findings_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
             .collect();
         let body = wrap_pairs(&pairs, s.w - 4, dh + spare, t);
         let inner = body.len().clamp(4, dh + spare);
-        panel(
-            s,
-            t,
-            &format!("자세히 · {}", r.label),
-            t.bold(Tone::Brand),
-            body,
-            inner,
-        );
+        let mut title = format!("자세히 · {}", r.label);
+        if let Some(p) = r.target.filter(|_| r.section != Section::Manual) {
+            let age = fmt::duration(now.saturating_sub(p.start_time_unix_ms));
+            title.push_str(&format!(" · pid {} · {age}째", p.pid));
+        }
+        panel(s, t, &title, t.bold(Tone::Brand), body, inner);
     }
 }
 
@@ -1111,13 +1179,15 @@ fn ports_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
     }
     let dh = detail_h(h) + 1;
     let list_h = body_h - 1 - (dh + 2);
-    let lw = 30 + s.w.saturating_sub(80);
+    let extra = s.w.saturating_sub(80);
+    let pw = 14 + (extra / 3).min(20);
+    let lw = 30 + (extra - (pw - 14)).min(30);
     s.text(
         &format!(
             "  {}{}{}열린 범위",
             pad("포트", 8),
-            pad("프로그램", lw),
-            pad("프로젝트", 14)
+            pad("출처", pw),
+            pad("프로그램", lw)
         ),
         t.muted(),
     );
@@ -1128,8 +1198,8 @@ fn ports_body(s: &mut Screen, m: &Model, t: Theme, body_h: usize, h: usize) {
         l.push(if i == cur { CURSOR } else { " " }, t.bold(Tone::Brand));
         l.push(" ", Style::new());
         l.push(&pad(&format!(":{}", p.port), 8), t.bold(Tone::Info));
+        l.push(&pad(&truncate(&p.place, pw - 1), pw), t.fg(Tone::Info));
         l.push(&pad(&truncate(&p.label, lw - 1), lw), Style::new());
-        l.push(&pad(&truncate(&p.project, 13), 14), t.muted());
         l.push(&p.scope, Style::new());
         if !p.flag.is_empty() {
             l.push("  ", Style::new());

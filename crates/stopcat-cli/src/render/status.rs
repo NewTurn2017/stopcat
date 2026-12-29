@@ -1,6 +1,6 @@
 //! `stopcat` 상태 화면.
 
-use stopcat_model::{Finding, FindingKind, HealthLevel, Report, Section, Snapshot};
+use stopcat_model::{Finding, FindingKind, HealthLevel, Report, RunsForKind, Section, Snapshot};
 
 use super::{Lookup, Out, section};
 use crate::color::Color;
@@ -73,6 +73,13 @@ fn section_line(lk: &Lookup<'_>, f: &Finding) -> String {
         Some(c) if f.targets.len() == 1 => c.label_ko.clone(),
         _ if f.short_ko.is_empty() => f.title_ko.clone(),
         _ => f.short_ko.clone(),
+    };
+    let place = c
+        .map(|c| &c.runs_for)
+        .filter(|r| f.section != Section::Info && r.kind != RunsForKind::Program);
+    let label = match place {
+        Some(r) => format!("[{}] {label}", r.name),
+        None => label,
     };
     let size = if f.reclaim_bytes > 0 {
         format!(" {}", fmt::bytes(f.reclaim_bytes))

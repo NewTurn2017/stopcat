@@ -127,6 +127,7 @@ pub fn classified(target: ProcRef, kind: Kind) -> Classified {
         label_ko: "합성".into(),
         signature_id: None,
         project: None,
+        runs_for: RunsFor::new(RunsForKind::Program, "test".to_string(), None),
         owner_session: None,
         owner_pid: None,
         owner_source: None,

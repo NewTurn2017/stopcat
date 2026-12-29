@@ -391,7 +391,13 @@ pub fn collect(opts: &CollectOptions) -> Snapshot {
     // 4. 프로젝트 루트
     let t = Instant::now();
     let project_roots = if opts.project_roots {
-        let mut cwds: Vec<&str> = procs.iter().filter_map(|p| p.cwd.as_deref()).collect();
+        let mut cwds: Vec<&str> = procs
+            .iter()
+            .flat_map(|p| {
+                let session = p.env.get("PI_SESSION_CWD").map(String::as_str);
+                p.cwd.as_deref().into_iter().chain(session)
+            })
+            .collect();
         cwds.sort_unstable();
         cwds.dedup();
         roots::project_roots(cwds, &sys.host.home_dir, &roots::RealFs)

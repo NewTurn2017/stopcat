@@ -12,8 +12,8 @@ use stopcat_act::{
 };
 use stopcat_model::{
     ActionOutcome, ActionPlan, Classified, Confidence, Finding, FindingKind, HealthLevel, Kind,
-    OwnerState, Proc, ProcRef, ProcStatus, Report, Section, Snapshot, Suggestion, Usage,
-    UsageReason, UsageState,
+    OwnerState, Proc, ProcRef, ProcStatus, Report, RunsFor, RunsForKind, Section, Snapshot,
+    Suggestion, Usage, UsageReason, UsageState,
 };
 
 use crate::backend::GuardBackend;
@@ -543,6 +543,7 @@ pub fn classified(
         label_ko: label.to_string(),
         signature_id: None,
         project: None,
+        runs_for: RunsFor::new(RunsForKind::Program, label.to_string(), None),
         owner_session: None,
         owner_pid: None,
         owner_source: None,

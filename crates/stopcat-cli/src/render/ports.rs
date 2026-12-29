@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use stopcat_model::{FindingKind, ListenerView, ProcRef, Report, Snapshot};
+use stopcat_model::{FindingKind, ListenerView, ProcRef, Report, RunsForKind, Snapshot};
 
 use super::{Lookup, Out, scope_ko};
 use crate::color::Color;
@@ -55,21 +55,27 @@ pub fn render(s: &Snapshot, r: &Report, color: bool) -> String {
         Color::Bold,
     );
     o.line(&format!(
-        "{} {} {} 프로젝트",
+        "{} {} {} 출처",
         fmt::pad("포트", COL_PORT),
         fmt::pad("열린 곳", COL_SCOPE),
         fmt::pad("프로그램", COL_PROGRAM)
     ));
-    for ((port, _, _), vs) in &rows {
+    for (&(port, pid, start_time_unix_ms), vs) in &rows {
         let ls: Vec<_> = vs.iter().map(|v| &v.listener).collect();
         let first = vs[0];
-        let project = first
-            .project
-            .as_deref()
-            .map(|p| lk.path(p))
-            .unwrap_or_else(|| "—".to_string());
+        let target = ProcRef {
+            pid,
+            start_time_unix_ms,
+        };
+        let place = lk.classified(target).map(|c| &c.runs_for).map_or_else(
+            || "—".to_string(),
+            |r| match (r.kind, &r.path) {
+                (RunsForKind::Project | RunsForKind::Folder, Some(p)) => lk.path(p),
+                _ => r.name.clone(),
+            },
+        );
         o.line(&format!(
-            "{} {} {} {project}",
+            "{} {} {} {place}",
             fmt::pad(&port.to_string(), COL_PORT),
             fmt::pad(&scope_ko(&ls), COL_SCOPE),
             fmt::pad(&fmt::truncate(&first.label_ko, COL_PROGRAM), COL_PROGRAM)

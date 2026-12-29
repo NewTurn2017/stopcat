@@ -60,8 +60,12 @@ fn one(o: &mut Out, lk: &Lookup<'_>, q: Target, e: &Explanation) {
         }
         o.wrap("  열린 곳    ", "             ", &text);
     }
-    if let Some(p) = &e.project {
-        o.line(&format!("  프로젝트   {}", lk.path(p)));
+    if let Some(c) = lk.classified(e.target) {
+        o.wrap(
+            "  출처       ",
+            "             ",
+            &section::runs_for_long(&c.runs_for),
+        );
     }
     if let Some(owner) = &e.owner_ko {
         o.wrap("  띄운 곳    ", "             ", owner);

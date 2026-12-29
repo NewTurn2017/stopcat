@@ -22,7 +22,7 @@ pub struct Snapshot {
     pub launchd_job_pids: Vec<i32>,
     /// 같은 출력의 pid → label.
     pub launchd_job_labels: BTreeMap<i32, String>,
-    /// cwd → 프로젝트 루트. cwd에서 위로 올라가며 .git·package.json·pyproject.toml·Cargo.toml·go.mod 가
+    /// 작업 폴더(cwd와 env PI_SESSION_CWD) → 프로젝트 루트. 그 폴더에서 위로 올라가며 .git·package.json·pyproject.toml·Cargo.toml·go.mod 가
     /// 처음 나오는 폴더(홈 디렉터리와 / 는 루트로 치지 않는다). 못 찾은 cwd는 키가 없다.
     pub project_roots: BTreeMap<String, String>,
     pub self_pid: i32,

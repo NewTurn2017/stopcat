@@ -273,6 +273,17 @@ fn cls(s: &Snapshot, pid: i32, kind: Kind, label: &str, project: Option<&str>) -
         label_ko: label.to_string(),
         signature_id: None,
         project: project.map(str::to_string),
+        runs_for: match project {
+            Some(p) => RunsFor::new(
+                RunsForKind::Project,
+                p.rsplit('/').next().unwrap_or(p).to_string(),
+                Some(display_path(p, "/Users/demo")),
+            ),
+            None if kind == Kind::System => {
+                RunsFor::new(RunsForKind::System, "macOS 시스템".to_string(), None)
+            }
+            None => RunsFor::new(RunsForKind::Program, label.to_string(), None),
+        },
         owner_session: None,
         owner_pid: None,
         owner_source: None,
@@ -475,7 +486,13 @@ fn report_w3(s: &Snapshot) -> Report {
                 "omo 세션(bun)",
                 Some("/Users/demo/dev/warmtalent-ai"),
             ),
-            cls(s, 51230, Kind::DevRuntime, "npm exec", None),
+            cls(
+                s,
+                51230,
+                Kind::DevRuntime,
+                "npm exec",
+                Some("/Users/demo/dev/warmtalent-ai"),
+            ),
             cls(
                 s,
                 51234,
@@ -496,7 +513,7 @@ fn report_w3(s: &Snapshot) -> Report {
                 40200,
                 Kind::HeadlessBrowser,
                 "headless Chrome (Chrome for Testing)",
-                None,
+                Some("/Users/demo/dev/shop-app"),
             ),
             cls(
                 s,
@@ -513,7 +530,13 @@ fn report_w3(s: &Snapshot) -> Report {
                 "Next.js 개발 서버",
                 Some("/Users/demo/dev/shop"),
             ),
-            cls(s, 61822, Kind::DevServer, "테스트 서버 (node)", None),
+            cls(
+                s,
+                61822,
+                Kind::DevServer,
+                "테스트 서버 (node)",
+                Some("/Users/demo/dev/shop-app"),
+            ),
         ],
         groups: vec![],
         findings,
@@ -764,7 +787,8 @@ pub fn explanations(s: &Snapshot, rep: &Report) -> (Explanation, Explanation) {
         owner_ko: Some("Claude 세션(pid 33298)이 띄웠고 그 세션은 이미 종료됐어요".into()),
         finding_ids: vec![fid(51234, FindingKind::LogicalOrphan)],
         listeners: vec![],
-        summary_ko: "Claude 세션이 끝난 뒤 남은 codex 서버예요. stopcat fix 로 정리할 수 있어요.".into(),
+        summary_ko: "Claude 세션이 끝난 뒤 남은 codex 서버예요. stopcat fix 로 정리할 수 있어요."
+            .into(),
     };
     let by_port = Explanation {
         target: r(40112, s),

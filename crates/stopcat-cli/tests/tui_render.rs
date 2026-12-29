@@ -56,7 +56,7 @@ fn cursor_to_pid(m: &mut Model, pid: i32) {
 fn list_block(l: &[String]) -> Vec<String> {
     let i = l
         .iter()
-        .position(|x| x.starts_with("    대상"))
+        .position(|x| x.starts_with("    출처"))
         .expect("열 머리");
     l[i..i + 12].to_vec()
 }
@@ -95,24 +95,24 @@ fn list_names_have_no_size_or_age() {
             }
         }
         for l in both(&mut m) {
-            assert!(l.iter().any(|x| x.contains("크기  나이   근거")));
+            assert!(has(&l, "    출처 "));
         }
     }
 }
 
 /// 평소 보고 화면 목록(열 머리 + 구역 머리 3 + 행 7 + 아래 표시), 80칸.
 const LIST_80: [&str; 12] = [
-    "    대상                   크기  나이   근거                    지킴이",
+    "    출처             대상                          크기  나이   지킴이",
     " 필요 없음 3   정리하면 약 1.5GB · c 로 전부 정리",
-    "❯ ○ codex app-server      1.0GB  3일    주인 끝남·CPU 0·연결 0  ◷ 불안정 시 자동",
-    "  ○ headless Chrome (Ch…  380MB  7시간  주인 끝남·CPU 0·연결 0  ◆ 정리 추천",
-    "  ○ npm exec               84MB  3일    주인 끝남·CPU 0·연결 0  ◆ 정리 추천",
+    "❯ ○ warmtalent-ai    codex app-server             1.0GB  3일    ◷ 불안정 시 자동",
+    "  ○ shop-app         headless Chrome (Chrome fo…  380MB  7시간  ◆ 정리 추천",
+    "  ○ warmtalent-ai    npm exec                      84MB  3일    ◆ 정리 추천",
     " 확인 필요 3   쓰고 있는지 확실하지 않아 보고만 · 확인하면 약 8.0GB",
-    "  ○ Android 에뮬레이터 …  7.5GB  3일    주인 끝남·CPU 3%·연결 6 ▲ 확인 필요",
-    "  ○ appium (앱 테스트) …  412MB  2일    주인 있음·안 쓰는 듯    ▲ 확인 필요",
-    "  ○ 테스트 서버 (node) …   96MB  1일    주인 끝남·CPU 0·연결 …  ▲ 확인 필요",
+    "  ○ Android 에뮬레…  Android 에뮬레이터 (qemu)    7.5GB  3일    ▲ 확인 필요",
+    "  ○ shop-app         appium (앱 테스트) :4723     412MB  2일    ▲ 확인 필요",
+    "  ○ shop-app         테스트 서버 (node) :18788     96MB  1일    ▲ 확인 필요",
     " 일하는 중 1   건드리지 않음",
-    "  ○ Next.js 개발 서버            2시간  주인 있음·CPU 103%      ● 건드리지 않음",
+    "  ○ shop             Next.js 개발 서버                   2시간  ● 건드리지 않음",
     "  ↓ 3줄 더 있어요(↓ 로 내려 보기)",
 ];
 
@@ -154,7 +154,12 @@ fn report_tab_normal() {
             .map(|t| l.iter().position(|x| x == t).expect(t))
             .collect();
         assert!(pos.windows(2).all(|w| w[0] < w[1]), "구역 순서: {pos:?}");
+        assert!(has(
+            &l,
+            "│ 출처    프로젝트 warmtalent-ai · ~/dev/warmtalent-ai"
+        ));
         assert!(has(&l, "│ 근거    주인 끝남 · CPU 0% · 연결 0"));
+        assert!(has(&l, "│ 지킴이  "));
     }
     assert_eq!(list_block(&render(&mut m, 80, 24)), LIST_80);
     let l = render(&mut m, 120, 40);
@@ -170,7 +175,7 @@ fn report_tab_unstable_pending_and_settling() {
     for l in both(&mut m) {
         let h = l.len();
         assert!(l[0].contains("● 메모리 주의 · 압력 2"), "{}", l[0]);
-        assert!(has(&l, "❯ ○ codex app-server") && has(&l, "◑ 자동 예정 1/2"));
+        assert!(has(&l, "❯ ○ warmtalent-ai ") && has(&l, "◑ 자동 예정 1/2"));
         assert!(has(
             &l,
             "맥이 불안정해 2번 연속 확인되면 자동으로 정리해요(지금 1/2)."
@@ -228,7 +233,11 @@ fn report_tab_scrolls_to_manual_rows() {
     let l = render(&mut m, 80, 24);
     check_widths(&l, 80);
     assert_eq!(l[5], view::more_above(3));
-    assert!(l[15].starts_with("❯   aside 좀비 20개"), "{}", l[15]);
+    assert!(
+        l[15].starts_with("❯") && l[15].contains(" aside 좀비 20개 "),
+        "{}",
+        l[15]
+    );
     assert!(has(&l, "방법    띄운 앱 다시 시작"));
     assert!(has(&l, "지킴이  이미 끝난 프로세스예요."));
 }
@@ -367,7 +376,24 @@ fn removed_strings_never_render() {
     }
 }
 
-/// 나이 칸이 꽉 차도('19시간') 근거 칸과 붙지 않는다(PM-W4-2).
+/// 주인 세션을 모르는 줄은 '모름'이라고 말하는 대신 출처와 나머지 근거를 보여 준다.
+#[test]
+fn unknown_owner_is_not_shown() {
+    let mut rep = report(&snapshot());
+    for c in &mut rep.classified {
+        c.usage.owner = OwnerState::Unknown;
+    }
+    let mut m = Model::new(Some(done_config(AutoLevel::Safe)), None, false);
+    m.apply(update_from(rep, AutoLevel::Safe, |_, _| {}));
+    cursor_to_pid(&mut m, 40112);
+    for l in both(&mut m) {
+        assert!(!has(&l, "주인"), "{l:#?}");
+        assert!(has(&l, "│ 출처    프로젝트 shop-app · "));
+        assert!(has(&l, "│ 근거    CPU 0% · 연결 0"));
+    }
+}
+
+/// 나이 칸이 꽉 차도('19시간') 다음 칸과 붙지 않는다(PM-W4-2).
 #[test]
 fn full_age_keeps_one_space_before_evidence() {
     let mut m = calm_model();
@@ -379,8 +405,15 @@ fn full_age_keeps_one_space_before_evidence() {
     for (w, h) in SIZES {
         let l = render(&mut m, w, h);
         check_widths(&l, w as usize);
-        assert!(has(&l, "19시간 주인 끝남·CPU 0·연결 0"), "{l:#?}");
-        assert!(has(&l, "14시간 주인 있음·CPU 103%"), "{l:#?}");
+        let next = if w >= 100 {
+            [
+                "19시간 주인 끝남·CPU 0·연결 0",
+                "14시간 주인 있음 · CPU 103%",
+            ]
+        } else {
+            ["19시간 ◆ 정리 추천", "14시간 ● 건드리지 않음"]
+        };
+        assert!(next.iter().all(|t| has(&l, t)), "{l:#?}");
         for x in &l {
             for glued in ["시간주", "일주", "분주", "시간앱", "일앱"] {
                 assert!(!x.contains(glued), "나이·근거가 붙음: {x}");
@@ -425,7 +458,7 @@ fn first_report_shows_notice_and_hides_definite_lines() {
         assert_eq!(l[4], view::FIRST_REPORT);
         assert!(!has(&l, "필요 없음 0") && !has(&l, view::UNNEEDED_EMPTY_LINE));
         assert!(!has(&l, "확보 가능 0") && !has(&l, "맥 상태가 좋아요"));
-        assert!(has(&l, "확인 필요 ") && has(&l, "주인 끝남·CPU 모름"));
+        assert!(has(&l, "확인 필요 ") && has(&l, "주인 끝남 · CPU 모름"));
     }
 
     m.apply(update_from(rep, AutoLevel::Safe, |_, _| {}));
@@ -755,6 +788,7 @@ fn write_html_screens() {
     shots.push(("report-80", color(calm_model()), 80, 24));
     shots.push(("report-120", color(calm_model()), 120, 40));
     shots.push(("report-100", color(calm_model()), 100, 30));
+    shots.push(("report-readme", color(calm_model()), 120, 31));
     shots.push(("unstable-80", color(unstable_model(|_| {})), 80, 24));
     let mut m = color(unstable_model(|st| {
         st.circuit_open = true;

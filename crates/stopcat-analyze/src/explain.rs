@@ -1,8 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use stopcat_model::{
-    ChainNode, Classified, Confidence, Explanation, Finding, Kind, ProcRef, Report, Snapshot,
-    Suggestion,
+    ChainNode, Classified, Confidence, Explanation, Finding, Kind, ProcRef, Report, RunsForKind,
+    Snapshot, Suggestion,
 };
 
 use crate::fmt::{age, size};
@@ -148,8 +148,17 @@ pub(crate) fn explain(s: &Snapshot, r: &Report, pid: i32) -> Option<Explanation>
     let owner = me.and_then(owner_ko);
 
     let mut summary = format!("{label}입니다.");
-    if let Some(proj) = &project {
-        summary.push_str(&format!(" 프로젝트 {proj}."));
+    if let Some(r) = me.map(|c| &c.runs_for) {
+        match r.kind {
+            RunsForKind::Project => {
+                let at = r.path.as_ref().unwrap_or(&r.name);
+                summary.push_str(&format!(" 프로젝트 {at}."));
+            }
+            RunsForKind::Folder | RunsForKind::App | RunsForKind::Service => {
+                summary.push_str(&format!(" 출처는 {}.", r.name));
+            }
+            RunsForKind::System | RunsForKind::Program => {}
+        }
     }
     if let Some(o) = &owner {
         summary.push_str(&format!(" {o}."));

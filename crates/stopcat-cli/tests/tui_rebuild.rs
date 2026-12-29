@@ -97,7 +97,7 @@ fn age_advances_without_rebuild() {
     assert!(
         has(
             &l,
-            "❯ ○ codex app-server      1.0GB  4일    주인 끝남·CPU 0·연결 0  ◑ 자동 예정 1/2"
+            "❯ ○ warmtalent-ai    codex app-server             1.0GB  4일    ◑ 자동 예정 1/2"
         ),
         "{l:#?}"
     );
@@ -126,6 +126,7 @@ fn rows_independent_of_unrelated_processes() {
             label_ko: p.name.clone(),
             signature_id: None,
             project: None,
+            runs_for: RunsFor::new(RunsForKind::Program, p.name.clone(), None),
             owner_session: None,
             owner_pid: None,
             owner_source: None,

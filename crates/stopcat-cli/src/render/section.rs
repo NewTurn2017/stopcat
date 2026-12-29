@@ -2,8 +2,8 @@
 //! 구역(`Finding.section`)과 사용 판정(`Classified.usage`)은 stopcat-analyze 값을 그대로 읽고 다시 계산하지 않는다.
 
 use stopcat_model::{
-    Classified, Finding, Kind, OwnerState, Section, Suggestion, Totals, Usage, UsageReason,
-    UsageState,
+    Classified, Finding, Kind, OwnerState, RunsFor, RunsForKind, Section, Suggestion, Totals,
+    Usage, UsageReason, UsageState,
 };
 
 use std::fmt::Write as _;
@@ -83,19 +83,46 @@ impl UsageView {
 
 pub const OWNER_ALIVE: &str = "주인 있음";
 pub const OWNER_GONE: &str = "주인 끝남";
-pub const OWNER_UNKNOWN: &str = "주인 모름";
 pub const OWNER_APP: &str = "앱";
 pub const OWNER_USER: &str = "직접 실행";
 pub const NOT_USING: &str = "안 쓰는 듯";
 
-fn owner_token(u: &UsageView, kind: Option<Kind>) -> &'static str {
+/// 주인 세션을 모르면 말하지 않는다. 무엇 때문인지는 '출처'가 보여 준다.
+fn owner_token(u: &UsageView, kind: Option<Kind>) -> Option<&'static str> {
     match u.owner {
-        OwnerState::Alive => OWNER_ALIVE,
-        OwnerState::Ended => OWNER_GONE,
-        OwnerState::Unknown => OWNER_UNKNOWN,
-        OwnerState::User if matches!(kind, Some(Kind::GuiApp | Kind::AppHelper)) => OWNER_APP,
-        OwnerState::User => OWNER_USER,
+        OwnerState::Alive => Some(OWNER_ALIVE),
+        OwnerState::Ended => Some(OWNER_GONE),
+        OwnerState::Unknown => None,
+        OwnerState::User if matches!(kind, Some(Kind::GuiApp | Kind::AppHelper)) => Some(OWNER_APP),
+        OwnerState::User => Some(OWNER_USER),
     }
+}
+
+fn runs_for_kind_ko(k: RunsForKind) -> &'static str {
+    match k {
+        RunsForKind::Project => "프로젝트 ",
+        RunsForKind::Folder => "작업 폴더 ",
+        RunsForKind::App => "앱 ",
+        RunsForKind::Service => "서비스 ",
+        RunsForKind::System => "",
+        RunsForKind::Program => "프로그램 ",
+    }
+}
+
+/// 자세히·`stopcat why`의 출처: "작업 폴더 shop · 띄운 쪽 omo · 브라우저 세션 qa · ~/dev/shop".
+/// 좁은 창에서 뒤가 잘려도 되도록 경로를 마지막에 둔다.
+pub fn runs_for_long(r: &RunsFor) -> String {
+    let mut s = format!("{}{}", runs_for_kind_ko(r.kind), r.name);
+    for (name, value) in [
+        ("띄운 쪽 ", &r.via),
+        ("브라우저 세션 ", &r.session),
+        ("", &r.path),
+    ] {
+        if let Some(v) = value {
+            let _ = write!(s, " · {name}{v}");
+        }
+    }
+    s
 }
 
 fn push_cpu(out: &mut String, u: &UsageView, long: bool) {
@@ -118,9 +145,11 @@ fn write_tokens(
     sep: &str,
 ) {
     use UsageReason::*;
-    out.push_str(owner_token(u, kind));
+    out.push_str(owner_token(u, kind).unwrap_or_default());
     let tok = |out: &mut String, f: &dyn Fn(&mut String)| {
-        out.push_str(sep);
+        if !out.is_empty() {
+            out.push_str(sep);
+        }
         f(out);
     };
     if u.has(HasTty) {
@@ -178,10 +207,10 @@ fn write_tokens(
     }
 }
 
-/// 목록 근거 칸: "주인 끝남·CPU 0·연결 0".
-pub fn evidence_short(u: &UsageView, kind: Option<Kind>, age_ms: Option<u64>) -> String {
+/// 목록 근거 칸. `sep`이 "·"면 "주인 끝남·CPU 0·연결 0".
+pub fn evidence_short(u: &UsageView, kind: Option<Kind>, age_ms: Option<u64>, sep: &str) -> String {
     let mut s = String::with_capacity(64);
-    write_tokens(&mut s, u, kind, age_ms, false, "·");
+    write_tokens(&mut s, u, kind, age_ms, false, sep);
     s
 }
 
@@ -220,7 +249,7 @@ pub fn evidence_pair(
         return (manual_hint(f, kind).to_string(), long);
     }
     let short = usage
-        .map(|u| evidence_short(&u, kind, age_ms))
+        .map(|u| evidence_short(&u, kind, age_ms, "·"))
         .unwrap_or_default();
     (short, long)
 }

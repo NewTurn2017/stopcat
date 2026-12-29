@@ -42,6 +42,48 @@ pub enum Kind {
     Other,
 }
 
+/// 무엇 때문에 떠 있는지의 종류.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunsForKind {
+    /// 표지 파일(.git 등)이 있는 프로젝트.
+    Project,
+    /// 표지 파일은 없지만 사람이 작업하는 폴더.
+    Folder,
+    App,
+    /// launchd 작업.
+    Service,
+    System,
+    /// 다른 단서가 없어 프로그램 이름으로 대신함.
+    Program,
+}
+
+/// 무엇 때문에 떠 있는지(화면의 '출처'). 표시용이며 정리 판정에는 쓰지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunsFor {
+    pub kind: RunsForKind,
+    /// 목록에 쓰는 짧은 이름. 비어 있지 않다.
+    pub name: String,
+    /// 폴더나 실행 파일 경로(홈은 `~`).
+    pub path: Option<String>,
+    /// 띄운 쪽 이름("Claude 세션"·"omo"·앱 이름). `name`과 같으면 없음.
+    pub via: Option<String>,
+    /// 브라우저 자동화 세션 이름(AGENT_BROWSER_SESSION).
+    pub session: Option<String>,
+}
+
+impl RunsFor {
+    pub fn new(kind: RunsForKind, name: String, path: Option<String>) -> RunsFor {
+        RunsFor {
+            kind,
+            name,
+            path,
+            via: None,
+            session: None,
+        }
+    }
+}
+
 /// 프로세스 한 개의 분류 결과.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Classified {
@@ -50,6 +92,7 @@ pub struct Classified {
     pub label_ko: String,
     pub signature_id: Option<String>,
     pub project: Option<String>,
+    pub runs_for: RunsFor,
     /// 살아 있는 주인 세션일 때만.
     pub owner_session: Option<ProcRef>,
     /// 주인 PID(죽었어도). env CLAUDE_PID 값 등.

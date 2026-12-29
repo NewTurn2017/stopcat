@@ -10,6 +10,7 @@ mod fmt;
 mod groups;
 mod health;
 mod ports;
+mod runs_for;
 mod sections;
 mod signatures;
 #[cfg(feature = "synth")]
@@ -114,6 +115,7 @@ pub fn analyze(s: &Snapshot) -> Report {
 
     let mut order: Vec<usize> = (0..c.procs.len()).collect();
     order.sort_by_key(|&i| (c.procs[i].pid, c.procs[i].start_time_unix_ms));
+    let runs_for = runs_for::compute(&c);
     let classified = order
         .into_iter()
         .map(|i| {
@@ -124,6 +126,7 @@ pub fn analyze(s: &Snapshot) -> Report {
                 label_ko: c.cls[i].label.clone(),
                 signature_id: Some(c.cls[i].sig.to_string()),
                 project: c.project[i].clone(),
+                runs_for: runs_for[i].clone(),
                 owner_session: o.session,
                 owner_pid: o.pid,
                 owner_source: o.source.map(str::to_string),

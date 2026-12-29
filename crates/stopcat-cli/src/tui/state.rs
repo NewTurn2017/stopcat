@@ -8,8 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use stopcat_act::{PlanOrigin, Policy, PriorityTarget, Selection};
 use stopcat_model::{
     ActionPlan, AutoLevel, Classified, Confidence, Finding, FindingKind, GuardEvent,
-    GuardEventKind, GuardPolicy, GuardStatus, Kind, ProcRef, Report, Section, Snapshot, Step,
-    StopcatConfig, Suggestion,
+    GuardEventKind, GuardPolicy, GuardStatus, Kind, ProcRef, Report, RunsFor, Section, Snapshot,
+    Step, StopcatConfig, Suggestion,
 };
 
 use super::link::{Cmd, ManualResult, Update};
@@ -210,8 +210,10 @@ pub struct Row {
     pub target: Option<ProcRef>,
     /// 대상이 하나일 때만: 나이 칸은 그릴 때 스냅샷 시각에서 뺀다(다시 만들지 않아도 나이가 흐른다).
     pub started_unix_ms: Option<u64>,
-    /// 프로젝트 폴더 이름.
-    pub project: Option<String>,
+    /// 무엇 때문에 떠 있는지(출처 칸).
+    pub runs_for: Option<Arc<RunsFor>>,
+    /// 출처가 같은 이웃 줄 가운데 가장 큰 크기. 같은 출처끼리 모아 정렬할 때 쓴다.
+    group_size: u64,
     pub kind: Option<Kind>,
     /// 근거 글은 그릴 때 이 값으로 만든다(갱신마다 문자열을 만들지 않는다).
     pub usage: Option<UsageView>,
@@ -220,14 +222,25 @@ pub struct Row {
 }
 
 impl Row {
-    /// 목록 근거 칸(manual은 짧은 방법, info는 빈 칸).
-    pub fn evidence(&self, now_unix_ms: u64) -> String {
+    /// 출처 칸 글.
+    pub fn place(&self) -> &str {
+        self.runs_for.as_ref().map_or("", |r| r.name.as_str())
+    }
+
+    fn same_group(&self, other: &Row) -> bool {
+        self.section == other.section
+            && self.mark.rank() == other.mark.rank()
+            && self.place() == other.place()
+    }
+
+    /// 목록 근거 칸(manual은 짧은 방법, info는 빈 칸). `sep`은 근거 사이 구분.
+    pub fn evidence(&self, now_unix_ms: u64, sep: &str) -> String {
         match self.section {
             Section::Info => String::new(),
             Section::Manual => self.hint.to_string(),
             _ => self
                 .usage
-                .map(|u| sec::evidence_short(&u, self.kind, self.age(now_unix_ms)))
+                .map(|u| sec::evidence_short(&u, self.kind, self.age(now_unix_ms), sep))
                 .unwrap_or_default(),
         }
     }
@@ -254,7 +267,8 @@ pub struct PortRow {
     pub port: u16,
     pub target: ProcRef,
     pub label: String,
-    pub project: String,
+    /// 무엇 때문에 떠 있는지(출처 칸).
+    pub place: String,
     pub scope: String,
     pub flag: &'static str,
     pub detail: Vec<String>,
@@ -269,13 +283,13 @@ pub struct Latest {
     pub status: GuardStatus,
 }
 
-/// 목록에 쓰는 발견 대상 하나의 이름·종류·프로젝트·포트(갱신마다 이것만 찾는다).
+/// 목록에 쓰는 발견 대상 하나의 이름·종류·출처·포트(갱신마다 이것만 찾는다).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TargetInfo {
     pub target: ProcRef,
     pub kind: Option<Kind>,
     pub label: String,
-    pub project: Option<String>,
+    pub runs_for: Option<Arc<RunsFor>>,
     pub port: Option<u16>,
     pub usage: Option<UsageView>,
 }
@@ -1060,14 +1074,6 @@ impl Model {
     }
 }
 
-/// 프로젝트 폴더 경로 → 화면에 쓰는 폴더 이름("/Users/a/dev/shop" → "shop").
-pub fn project_name(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
-}
-
 /// 직접 고른 Finding들 → stopcat-act Selection(대상 pid까지 넣어 Review도 실행 항목이 된다).
 pub fn selection_for(r: &Report, ids: &[String]) -> Selection {
     let mut pids: Vec<i32> = Vec::new();
@@ -1105,17 +1111,13 @@ impl TargetView<'_> {
         }
     }
 
-    fn project(&self) -> Option<&str> {
-        self.cls.and_then(|c| c.project.as_deref())
-    }
-
     fn same_as(&self, t: &TargetInfo) -> bool {
         t.target == self.target
             && t.kind == self.cls.map(|c| c.kind)
             && t.port == self.port
             && t.usage == self.cls.map(|c| UsageView::of(&c.usage))
             && *t.label == *self.label()
-            && t.project.as_deref() == self.project().map(project_name_ref)
+            && t.runs_for.as_deref() == self.cls.map(|c| &c.runs_for)
     }
 
     fn owned(&self) -> TargetInfo {
@@ -1123,21 +1125,14 @@ impl TargetView<'_> {
             target: self.target,
             kind: self.cls.map(|c| c.kind),
             label: self.label().into_owned(),
-            project: self.project().map(project_name),
+            runs_for: self.cls.map(|c| Arc::new(c.runs_for.clone())),
             port: self.port,
             usage: self.cls.map(|c| UsageView::of(&c.usage)),
         }
     }
 }
 
-fn project_name_ref(path: &str) -> &str {
-    std::path::Path::new(path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(path)
-}
-
-/// 발견들의 첫 대상만 이름·종류·프로젝트·가장 작은 대기 포트를 찾는다. 전체 프로세스로 색인(HashMap)을
+/// 발견들의 첫 대상만 이름·종류·출처·가장 작은 대기 포트를 찾는다. 전체 프로세스로 색인(HashMap)을
 /// 만들지 않고 보고서·스냅샷을 한 번씩 훑어 발견 수만큼만 담는다(갱신마다 프로세스 수에 비례한 할당을 피함).
 fn target_views<'a>(s: &'a Snapshot, r: &'a Report) -> Vec<TargetView<'a>> {
     let mut refs: Vec<ProcRef> = r
@@ -1299,16 +1294,23 @@ fn rows_from(
             started_unix_ms: (f.targets.len() == 1)
                 .then(|| target.map(|t| t.start_time_unix_ms))
                 .flatten(),
-            project: info.and_then(|i| i.project.clone()),
+            runs_for: info.and_then(|i| i.runs_for.clone()),
+            group_size: 0,
             kind,
             usage: info.and_then(|i| i.usage),
             hint: sec::manual_hint(f, kind),
         });
     }
+    for i in 0..rows.len() {
+        let group = rows.iter().filter(|r| r.same_group(&rows[i]));
+        rows[i].group_size = group.filter_map(|r| r.size).max().unwrap_or(0);
+    }
     rows.sort_by(|a, b| {
         sec::rank(a.section)
             .cmp(&sec::rank(b.section))
             .then(a.mark.rank().cmp(&b.mark.rank()))
+            .then(b.group_size.cmp(&a.group_size))
+            .then_with(|| a.place().cmp(b.place()))
             .then(b.size.unwrap_or(0).cmp(&a.size.unwrap_or(0)))
             .then(a.finding_id.cmp(&b.finding_id))
     });
@@ -1346,16 +1348,18 @@ pub fn build_ports(r: &Report) -> Vec<PortRow> {
         } else {
             ("", format!("{} · pid {}", v.label_ko, l.pid))
         };
-        let detail = vec![detail];
+        let runs_for = r
+            .classified
+            .iter()
+            .find(|c| c.target == target)
+            .map(|c| &c.runs_for);
+        let place_long = runs_for.map(|x| format!("출처: {}", sec::runs_for_long(x)));
+        let detail = std::iter::once(detail).chain(place_long).collect();
         out.push(PortRow {
             port: l.port,
             target,
             label: v.label_ko.clone(),
-            project: v
-                .project
-                .as_deref()
-                .map(project_name)
-                .unwrap_or_else(|| "-".to_string()),
+            place: runs_for.map(|x| x.name.clone()).unwrap_or_default(),
             scope: scope_ko(&same),
             flag,
             detail,

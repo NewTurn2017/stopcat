@@ -87,6 +87,7 @@ fn big(extra: usize) -> (Snapshot, Report) {
             label_ko: format!("helper-{i}"),
             signature_id: None,
             project: None,
+            runs_for: RunsFor::new(RunsForKind::Program, format!("helper-{i}"), None),
             owner_session: None,
             owner_pid: None,
             owner_source: None,
